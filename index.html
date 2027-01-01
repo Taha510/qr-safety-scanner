@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>فاحص أمان رموز QR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f2f5f6; --surface:#ffffff; --ink:#14212b; --muted:#5b6b76; --line:#d9e1e5;
+  --accent:#0f766e; --accent-ink:#ffffff;
+  --safe:#1b7f4b; --warn:#a96a00; --bad:#b83227;
+  --safe-bg:#e4f4ea; --warn-bg:#fff1d6; --bad-bg:#fbe5e2;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e171d; --surface:#16232b; --ink:#e8eff2; --muted:#9bacb6; --line:#2a3b46; --accent:#2dd4bf; --accent-ink:#06201d;
+    --safe:#5fd68f; --warn:#f0b64a; --bad:#ff7d70;
+    --safe-bg:#12301f; --warn-bg:#33270c; --bad-bg:#3a1713;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:"Tajawal",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+  font-size:17px; line-height:1.65;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+main{max-width:560px; margin:0 auto; padding:20px 16px 40px}
+h1{font-size:26px; font-weight:800; margin:8px 0 4px}
+.lead{color:var(--muted); margin:0 0 20px}
+.panel{background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:16px}
+.viewfinder{position:relative; aspect-ratio:1/1; background:#0a1116; border-radius:10px; overflow:hidden; display:none}
+.viewfinder.on{display:block}
+.viewfinder video{width:100%; height:100%; object-fit:cover}
+.viewfinder i{position:absolute; width:34px; height:34px; border:4px solid #fff; opacity:.9}
+.viewfinder i:nth-of-type(1){top:14%; right:14%; border-left:0; border-bottom:0; border-top-right-radius:10px}
+.viewfinder i:nth-of-type(2){top:14%; left:14%; border-right:0; border-bottom:0; border-top-left-radius:10px}
+.viewfinder i:nth-of-type(3){bottom:14%; right:14%; border-left:0; border-top:0; border-bottom-right-radius:10px}
+.viewfinder i:nth-of-type(4){bottom:14%; left:14%; border-right:0; border-top:0; border-bottom-left-radius:10px}
+.actions{display:flex; flex-direction:column; gap:10px}
+button,.filebtn{
+  font:inherit; font-weight:700; border-radius:10px; padding:13px 16px; cursor:pointer;
+  border:1px solid var(--line); background:var(--surface); color:var(--ink); text-align:center;
+}
+button.primary{background:var(--accent); color:var(--accent-ink); border-color:var(--accent)}
+button:focus-visible,.filebtn:focus-within,input:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
+.filebtn input{position:absolute; opacity:0; width:1px; height:1px}
+label.small{display:block; font-weight:500; color:var(--muted); margin:4px 0 6px}
+.row{display:flex; gap:8px}
+input[type=text]{
+  flex:1; min-width:0; font:inherit; padding:12px; border-radius:10px;
+  border:1px solid var(--line); background:var(--bg); color:var(--ink); direction:ltr; text-align:left;
+}
+#msg{color:var(--muted); min-height:1.6em; margin:10px 0 0}
+#result{display:none}
+#result.on{display:block}
+.verdict{border-radius:12px; padding:16px; display:flex; gap:14px; align-items:center}
+.verdict.safe{background:var(--safe-bg); color:var(--safe)}
+.verdict.warn{background:var(--warn-bg); color:var(--warn)}
+.verdict.bad{background:var(--bad-bg); color:var(--bad)}
+.ring{flex:none; width:74px; height:74px; border-radius:50%; display:grid; place-items:center;
+  font-weight:800; font-size:24px; color:inherit;
+  background:conic-gradient(currentColor calc(var(--p)*1%), color-mix(in srgb,currentColor 18%,transparent) 0)}
+.ring span{width:58px; height:58px; border-radius:50%; background:var(--surface); display:grid; place-items:center; color:var(--ink)}
+.verdict h2{margin:0; font-size:21px; font-weight:800}
+.verdict p{margin:2px 0 0; color:var(--ink); font-size:15px}
+.payload{direction:ltr; text-align:left; word-break:break-all; background:var(--bg); border-radius:8px; padding:10px; margin:14px 0 4px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:14px}
+h3{font-size:16px; margin:16px 0 6px}
+ul{margin:0; padding-inline-start:20px}
+li{margin-bottom:6px}
+.note{color:var(--muted); font-size:14px}
+footer{color:var(--muted); font-size:14px; text-align:center}
+</style>
+</head>
+<body>
+<main>
+  <h1>فاحص أمان رموز QR</h1>
+  <p class="lead">امسح الرمز هنا أولاً. نعرض لك الرابط ونقيّم خطورته، ولا نفتحه نيابة عنك.</p>
+
+  <section class="panel" aria-label="المسح">
+    <div class="viewfinder" id="vf"><video id="video" playsinline muted></video><i></i><i></i><i></i><i></i></div>
+    <div class="actions">
+      <button class="primary" id="camBtn" type="button">فتح الكاميرا للمسح</button>
+      <label class="filebtn">اختيار صورة تحتوي رمز QR
+        <input type="file" id="file" accept="image/*">
+      </label>
+    </div>
+    <label class="small" for="manual">أو الصق رابطاً أو نصاً للفحص</label>
+    <div class="row">
+      <input type="text" id="manual" placeholder="https://example.com" inputmode="url" autocomplete="off">
+      <button type="button" id="manualBtn">فحص</button>
+    </div>
+    <p id="msg" role="status"></p>
+  </section>
+
+  <section class="panel" id="result" aria-live="polite">
+    <div class="verdict" id="verdict">
+      <div class="ring" id="ring"><span id="score"></span></div>
+      <div><h2 id="vTitle"></h2><p id="vText"></p></div>
+    </div>
+    <div class="payload" id="payload"></div>
+    <div id="typeLine" class="note"></div>
+    <div id="sysLine" class="note"></div>
+    <h3>أسباب التقييم</h3>
+    <ul id="reasons"></ul>
+    <div class="actions" style="margin-top:14px">
+      <button type="button" id="copyBtn">نسخ المحتوى</button>
+      <button type="button" id="openBtn">فتح الرابط</button>
+    </div>
+    <p class="note" id="openNote"></p>
+  </section>
+
+  <footer>التقييم مبني على قواعد استدلالية ونموذج تعلّم آلي وقوائم مواقع موثوقة، ولا يضمن الأمان بشكل مطلق. يعمل كل شيء داخل متصفحك دون إرسال بيانات لأي خادم.</footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+// ==LOGIC START==
+let MODEL = null; // نموذج Random Forest المصدَّر (model.json)
+let ALLOW = null; // مجموعة أشهر النطاقات (allowlist.json) - طبقة سمعة منفصلة عن التجربتين
+// نطاقات محلية تحققت منها يدوياً (طبقة سمعة فقط، لا تغيّر نتائج تقييم النموذج)
+const LOCAL_TRUSTED = new Set(["wiu.edu.sy"]);
+const SHORTENERS = new Set(["bit.ly","tinyurl.com","t.co","goo.gl","ow.ly","is.gd","buff.ly","cutt.ly","rb.gy","shorturl.at","tiny.cc"]);
+const BAD_TLDS = [".xyz",".top",".tk",".ml",".ga",".cf",".gq",".click",".work",".zip",".loan",".country",".buzz"];
+const KW_EN = ["login","signin","verify","update","secure","account","bank","password","otp","wallet","gift","prize","free","claim","confirm","suspend","billing"];
+const KW_AR = ["تسجيل","تحقق","جائزة","ربح","مجاني","حساب","كلمة المرور","تحديث"];
+// تحقق من النطاقات الرسمية بنفسك وأضف الخدمات المحلية التي تهمك
+const BRANDS = {
+  paypal:["paypal.com"], google:["google.com","goo.gl","g.co"], facebook:["facebook.com","fb.com"],
+  whatsapp:["whatsapp.com","wa.me"], telegram:["telegram.org","t.me"], instagram:["instagram.com"],
+  microsoft:["microsoft.com","live.com"], apple:["apple.com"], syriatel:["syriatel.sy"], mtn:["mtnsyr.com"],
+  // TODO: تحقق بنفسك من النطاق الرسمي لشام كاش قبل الاعتماد عليه
+  shamcash:["shamcash.sy"]
+};
+const SECOND_LEVEL = ["com.sy","gov.sy","edu.sy","org.sy","net.sy","co.uk","com.tr"];
+const LOCAL_PAYMENT_OFFICIAL = new Set(["syriatel","mtn","shamcash"].flatMap(b => BRANDS[b]));
+const OPEN_HOSTING = new Set(["github.io","blogspot.com","wordpress.com","weebly.com","wixsite.com","herokuapp.com","netlify.app","vercel.app","pages.dev","web.app","firebaseapp.com","000webhostapp.com","azurewebsites.net","cloudfront.net","amazonaws.com","appspot.com","workers.dev","glitch.me","repl.co","onrender.com","ngrok.io","r2.dev","trycloudflare.com","myshopify.com","tumblr.com","livejournal.com","typepad.com"]);
+const RISKY_EXT = [".apk",".exe",".msi",".scr",".bat",".js",".jar",".zip",".rar"];
+
+function registeredDomain(host){
+  const p = host.split(".");
+  if (p.length >= 3 && SECOND_LEVEL.includes(p.slice(-2).join("."))) return p.slice(-3).join(".");
+  return p.length >= 2 ? p.slice(-2).join(".") : host;
+}
+function levenshtein(a,b){
+  let prev = Array.from({length:b.length+1},(_,i)=>i);
+  for (let i=1;i<=a.length;i++){
+    const cur=[i];
+    for (let j=1;j<=b.length;j++)
+      cur.push(Math.min(prev[j]+1, cur[j-1]+1, prev[j-1]+(a[i-1]!==b[j-1]?1:0)));
+    prev=cur;
+  }
+  return prev[b.length];
+}
+function isIP(host){
+  if (host.includes(":")) return true;
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  return !!m && m.slice(1).every(x => +x <= 255);
+}
+function classify(p){
+  const s = p.trim(), l = s.toLowerCase();
+  if (/^https?:\/\//.test(l)) return "url";
+  if (l.startsWith("wifi:")) return "wifi";
+  if (/^(tel:|sms:|smsto:)/.test(l)) return "phone_sms";
+  if (l.startsWith("mailto:")) return "email";
+  if (l.startsWith("begin:vcard")) return "vcard";
+  if (/^[^\s\/]+\.[^\s\/.]{2,}(\/\S*)?$/.test(l)) return "url_no_scheme";
+  return "text";
+}
+const SPECIAL = "@!$%^*()+~|{}[]<>\\;,'\"`";
+const len = t => Array.from(t).length;
+const normUrl = raw => { const t = raw.trim(); return t.includes("://") ? t : "http://" + t; };
+const decodeSafe = t => { try { return decodeURIComponent(t); } catch(e){ return t; } };
+// تحليل الرابط بنفس سلوك urlparse في بايثون (لضمان تطابق الخصائص بين النسختين)
+function parseUrl(url){
+  let scheme = "", rest = url;
+  const m = url.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([\s\S]*)$/);
+  if (m){ scheme = m[1].toLowerCase(); rest = m[2]; }
+  const h = rest.indexOf("#"); if (h >= 0) rest = rest.slice(0, h);
+  const i = rest.search(/[\/?]/);
+  const auth = i < 0 ? rest : rest.slice(0, i), tail = i < 0 ? "" : rest.slice(i);
+  const q = tail.indexOf("?");
+  const path = q < 0 ? tail : tail.slice(0, q), query = q < 0 ? "" : tail.slice(q + 1);
+  const hp = auth.slice(auth.lastIndexOf("@") + 1);
+  let host;
+  if (hp.startsWith("[")){ const e = hp.indexOf("]"); host = e < 0 ? hp.slice(1) : hp.slice(1, e); }
+  else host = hp.split(":")[0];
+  return {scheme, host: host.toLowerCase(), path, query};
+}
+function entropy(t){
+  const c = {}, n = len(t); let h = 0;
+  for (const ch of t) c[ch] = (c[ch] || 0) + 1;
+  for (const k in c){ const p = c[k] / n; h -= p * Math.log2(p); }
+  return h;
+}
+const r4 = x => Math.round(x * 1e4) / 1e4;
+// نفس الخصائص العشرين في qr_scanner.py (url_features)
+function urlFeatures(raw){
+  const url = normUrl(raw), u = parseUrl(url), host = u.host;
+  const full = decodeSafe(url).toLowerCase(), n = len(url);
+  const dig = t => Array.from(t).filter(c => c >= "0" && c <= "9").length;
+  return {
+    url_length: n, host_length: len(host),
+    num_dots: (host.match(/\./g) || []).length, num_hyphens: (host.match(/-/g) || []).length,
+    num_digits: dig(host), digit_ratio: n ? r4(dig(url) / n) : 0, url_entropy: r4(entropy(url)),
+    has_ip: +isIP(host), has_at: +url.includes("@"), is_https: +(u.scheme === "https"),
+    num_subdomains: Math.max(host.split(".").length - 2, 0),
+    has_punycode: +(host.includes("xn--") || Array.from(host).some(c => c.codePointAt(0) > 127)),
+    is_shortener: +SHORTENERS.has(registeredDomain(host)),
+    bad_tld: +BAD_TLDS.some(t => host.endsWith(t)),
+    num_keywords: KW_EN.filter(k => full.includes(k)).length,
+    risky_extension: +RISKY_EXT.some(e => u.path.toLowerCase().endsWith(e)),
+    path_length: len(u.path), path_depth: u.path.split("/").filter(Boolean).length,
+    num_params: u.query.split("&").filter(Boolean).length,
+    num_special_chars: Array.from(url).filter(c => SPECIAL.includes(c)).length
+  };
+}
+// احتمال أن يكون الرابط خبيثا حسب الغابة المصدَّرة (متوسط احتمالات الأشجار)
+function rfProba(model, f){
+  const x = model.features.map(k => f[k]);
+  let s = 0;
+  for (const t of model.trees){
+    let i = 0;
+    while (t.l[i] !== -1) i = x[t.f[i]] <= t.t[i] ? t.l[i] : t.r[i];
+    s += t.v[i];
+  }
+  return s / model.trees.length;
+}
+// يحوّل احتمال النموذج إلى مقياس 0-100: العتبة المقيَّمة 0.5 تقابل حدّ "مشبوه" (30) و0.8 تقابل حدّ "خطِر" (60)
+function rfToScore(p){
+  if (p < 0.5) return Math.floor(p * 60);
+  if (p < 0.8) return Math.round(30 + (p - 0.5) / 0.3 * 30);
+  return Math.round(60 + (p - 0.8) / 0.2 * 40);
+}
+// نطاق موثوق: ضمن قائمة أشهر المواقع، والمضيف هو النطاق نفسه أو www. فقط (لا نطاقات فرعية)،
+// ولا يحتوي الرابط على @ أو عنوان IP أو Punycode أو رابطا آخر في الاستعلام (تحويل)
+function trustedDomain(raw){
+  const url = normUrl(raw), u = parseUrl(url), host = u.host, reg = registeredDomain(host);
+  if (!(LOCAL_TRUSTED.has(reg) || (ALLOW && ALLOW.has(reg))) || SHORTENERS.has(reg)) return false;
+  if (host !== reg && host !== "www." + reg) return false;
+  if (url.includes("@") || isIP(host) || host.includes("xn--")) return false;
+  return !/https?(:|%3a)/i.test(u.query);
+}
+function analyzeUrl(raw){
+  let score = 0; const reasons = [];
+  const add = (pts,msg)=>{ score += pts; reasons.push(msg); };
+  const url = normUrl(raw), u = parseUrl(url), host = u.host;
+  const reg = registeredDomain(host), label = reg.split(".")[0];
+  const full = decodeSafe(url).toLowerCase();
+
+  if (u.scheme === "http") add(15,"الرابط لا يستخدم HTTPS (الاتصال غير مشفّر).");
+  if (isIP(host)) add(30,"الرابط يستخدم عنوان IP بدل اسم نطاق.");
+  if (url.includes("@")) add(25,"الرابط يحتوي الرمز @ وقد يُخفي الوجهة الحقيقية.");
+  if (host.includes("xn--") || Array.from(host).some(c => c.codePointAt(0) > 127)) add(25,"النطاق يحتوي أحرفاً خاصة (Punycode) وقد يكون تقليداً بصرياً لموقع معروف.");
+  if (SHORTENERS.has(reg)) add(20,"هذا رابط مختصر يخفي وجهته الحقيقية، فلا تفتحه إلا إذا كنت تعرف من أرسله.");
+  if (BAD_TLDS.some(t=>host.endsWith(t))) add(15,"امتداد نطاق شائع في الحملات الاحتيالية.");
+  if (len(url) > 100) add(10,"الرابط طويل بشكل غير معتاد.");
+  if ((host.match(/\./g)||[]).length >= 4) add(10,"عدد كبير من النطاقات الفرعية.");
+  if ((host.match(/-/g)||[]).length >= 3) add(10,"عدد كبير من الشرطات في اسم النطاق.");
+  if (u.path.toLowerCase().endsWith(".apk") && LOCAL_PAYMENT_OFFICIAL.has(reg)) add(10,"ملف تثبيت APK من نطاق رسمي: ثبّته فقط إذا كنت تقصد تحميل التطبيق من موقعه الرسمي.");
+  else if (RISKY_EXT.some(e=>u.path.toLowerCase().endsWith(e))) add(35,"الرابط يشير إلى تحميل ملف تنفيذي أو مضغوط (مثل APK).");
+
+  const hits = [...KW_EN,...KW_AR].filter(k=>full.includes(k));
+  if (hits.length) add(Math.min(5*hits.length,20), "كلمات مشبوهة في الرابط: " + hits.slice(0,5).join("، "));
+
+  for (const [brand, official] of Object.entries(BRANDS)){
+    if (official.includes(reg)) break;
+    if (host.includes(brand)){ add(35,"الرابط يذكر " + brand + " لكنه ليس من نطاقاته الرسمية."); if (OPEN_HOSTING.has(reg)) add(25,"اسم علامة تجارية على منصة استضافة مفتوحة (يستطيع أي شخص نشر صفحة عليها)."); break; }
+    const d = levenshtein(label, brand);
+    if (label.length >= 5 && d > 0 && d <= 2){ add(30,"اسم النطاق يشبه " + brand + " بفارق حرف أو حرفين."); break; }
+  }
+  return {score:Math.min(score,100), reasons};
+}
+function verdictOf(score){
+  if (score >= 60) return {cls:"bad", title:"خطِر", text:"لا تفتح هذا الرابط."};
+  if (score >= 30) return {cls:"warn", title:"مشبوه", text:"تحقق جيداً من المصدر قبل الفتح."};
+  return {cls:"safe", title:"يبدو آمناً", text:"لم نجد مؤشرات خطر، لكن هذا لا يعني ضماناً مطلقاً."};
+}
+function scan(payload){
+  const type = classify(payload);
+  let score = 0, reasons = [], ruleScore = null, rf = null, p = null, trusted = false;
+  if (type === "url" || type === "url_no_scheme"){
+    ({score, reasons} = analyzeUrl(payload));
+    ruleScore = score;
+    trusted = trustedDomain(payload);
+    if (MODEL){
+      p = rfProba(MODEL, urlFeatures(payload));
+      rf = Math.round(p * 100);
+      if (trusted) reasons.push("النطاق ضمن قائمة المواقع الموثوقة، فلم يُعتمد تقدير النموذج (" + rf + "%) في التقييم النهائي.");
+      else {
+        reasons.push("نموذج Random Forest قدّر احتمال أن يكون الرابط خبيثاً بنسبة " + rf + "%.");
+        score = Math.max(score, rfToScore(p));
+      }
+    } else if (trusted) reasons.push("النطاق ضمن قائمة المواقع الموثوقة.");
+  } else if (type === "wifi"){
+    const m = payload.match(/T:([^;]*)/); const enc = (m ? m[1] : "").toUpperCase();
+    if (enc === "" || enc === "NOPASS"){ score = 40; reasons.push("شبكة Wi-Fi مفتوحة بلا تشفير."); }
+    else reasons.push("رمز اتصال بشبكة Wi-Fi: تأكد أنك تعرف الشبكة.");
+  } else if (type === "phone_sms"){
+    score = 30; reasons.push("الرمز يجهّز اتصالاً أو رسالة وقد يستهدف أرقاماً مدفوعة.");
+  } else if (type === "email"){
+    score = 15; reasons.push("الرمز يجهّز رسالة بريد: راجع العنوان والمحتوى قبل الإرسال.");
+  } else if (type === "vcard"){
+    reasons.push("بطاقة اتصال: راجع البيانات قبل حفظها.");
+  } else reasons.push("نص عادي ولا توجد روابط لتحليلها.");
+  return {payload, type, score, reasons, ruleScore, rf, p, trusted, verdict: verdictOf(score)};
+}
+// ==LOGIC END==
+
+const $ = id => document.getElementById(id);
+fetch("model.json").then(r => r.ok ? r.json() : null).then(m => { if (m) MODEL = m; }).catch(() => {});
+fetch("allowlist.json").then(r => r.ok ? r.json() : null).then(a => { if (a) ALLOW = new Set(a); }).catch(() => {});
+const TYPE_NAMES = {url:"رابط", url_no_scheme:"رابط بلا بروتوكول", wifi:"شبكة Wi-Fi", phone_sms:"اتصال أو رسالة", email:"بريد إلكتروني", vcard:"بطاقة اتصال", text:"نص"};
+let stream = null, rafId = null, current = null;
+
+function show(res){
+  current = res;
+  const v = res.verdict;
+  $("verdict").className = "verdict " + v.cls;
+  $("ring").style.setProperty("--p", res.score);
+  $("score").textContent = res.score;
+  $("vTitle").textContent = v.title;
+  $("vText").textContent = v.text;
+  $("payload").textContent = res.payload;
+  $("typeLine").textContent = "نوع المحتوى: " + TYPE_NAMES[res.type];
+  $("sysLine").textContent = res.rf == null ? "" : "القواعد: " + res.ruleScore + "/100 | النموذج: " + res.rf + (res.trusted ? "% (مُتجاهَل: النطاق ضمن المواقع الموثوقة)" : "% (ما يعادل " + rfToScore(res.p) + "/100، والتقييم النهائي هو الأعلى)");
+  const ul = $("reasons"); ul.textContent = "";
+  (res.reasons.length ? res.reasons : ["لم تُرصد أي مؤشرات خطر."]).forEach(r=>{
+    const li = document.createElement("li"); li.textContent = r; ul.appendChild(li);
+  });
+  const isUrl = res.type === "url" || res.type === "url_no_scheme";
+  $("openBtn").style.display = isUrl ? "" : "none";
+  $("openNote").textContent = res.verdict.cls === "bad" ? "سيُطلب منك تأكيد إضافي قبل الفتح." : "";
+  $("result").classList.add("on");
+  $("result").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block:"start"});
+}
+function stopCam(){
+  if (rafId) cancelAnimationFrame(rafId); rafId = null;
+  if (stream){ stream.getTracks().forEach(t=>t.stop()); stream = null; }
+  $("vf").classList.remove("on");
+  $("camBtn").textContent = "فتح الكاميرا للمسح";
+}
+async function startCam(){
+  $("msg").textContent = "";
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    $("msg").textContent = "المتصفح لا يدعم الكاميرا هنا. استخدم خيار اختيار صورة أو افتح الصفحة عبر https.";
+    return;
+  }
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}}, audio:false});
+  }catch(e){
+    $("msg").textContent = "تعذّر فتح الكاميرا. اسمح للمتصفح باستخدامها من إعدادات الموقع، أو اختر صورة بدلاً من ذلك.";
+    return;
+  }
+  const video = $("video"); video.srcObject = stream; await video.play();
+  $("vf").classList.add("on"); $("camBtn").textContent = "إيقاف الكاميرا";
+  $("msg").textContent = "وجّه الكاميرا نحو الرمز.";
+  const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", {willReadFrequently:true});
+  const tick = () => {
+    if (!stream) return;
+    if (video.readyState === video.HAVE_ENOUGH_DATA){
+      const w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 640 / Math.max(w,h));
+      canvas.width = Math.round(w*k); canvas.height = Math.round(h*k);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(img.data, img.width, img.height, {inversionAttempts:"dontInvert"});
+      if (code && code.data){ stopCam(); $("msg").textContent = "تم قراءة الرمز."; show(scan(code.data)); return; }
+    }
+    rafId = requestAnimationFrame(tick);
+  };
+  tick();
+}
+$("camBtn").addEventListener("click", ()=> stream ? stopCam() : startCam());
+
+$("file").addEventListener("change", e=>{
+  const f = e.target.files[0]; if (!f) return;
+  const url = URL.createObjectURL(f), img = new Image();
+  img.onload = ()=>{
+    const c = document.createElement("canvas"), k = Math.min(1, 1200 / Math.max(img.width, img.height));
+    c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+    const x = c.getContext("2d"); x.drawImage(img, 0, 0, c.width, c.height);
+    const d = x.getImageData(0, 0, c.width, c.height);
+    const code = jsQR(d.data, d.width, d.height, {inversionAttempts:"attemptBoth"});
+    URL.revokeObjectURL(url);
+    if (code && code.data){ $("msg").textContent = "تم قراءة الرمز من الصورة."; show(scan(code.data)); }
+    else $("msg").textContent = "لم نجد رمز QR في هذه الصورة. جرّب صورة أوضح وأقرب.";
+  };
+  img.onerror = ()=>{ $("msg").textContent = "تعذّر فتح الصورة."; };
+  img.src = url; e.target.value = "";
+});
+
+function manual(){
+  const v = $("manual").value.trim();
+  if (!v){ $("msg").textContent = "اكتب رابطاً أو الصقه أولاً."; return; }
+  $("msg").textContent = ""; show(scan(v));
+}
+$("manualBtn").addEventListener("click", manual);
+$("manual").addEventListener("keydown", e=>{ if (e.key === "Enter") manual(); });
+
+$("copyBtn").addEventListener("click", async ()=>{
+  if (!current) return;
+  try{ await navigator.clipboard.writeText(current.payload); $("msg").textContent = "تم النسخ."; }
+  catch(e){ $("msg").textContent = "تعذّر النسخ، حدّد النص وانسخه يدوياً."; }
+});
+$("openBtn").addEventListener("click", ()=>{
+  if (!current) return;
+  if (current.verdict.cls !== "safe"){
+    const ok = confirm("هذا الرابط " + current.verdict.title + ". هل تريد فتحه رغم ذلك؟");
+    if (!ok) return;
+  }
+  const target = current.payload.includes("://") ? current.payload : "http://" + current.payload;
+  window.open(target, "_blank", "noopener,noreferrer");
+});
+window.addEventListener("pagehide", stopCam);
+</script>
+</body>
+</html>
